@@ -74,6 +74,7 @@ npm run build && npx cap sync
 | `aristokrat/parking1/gate/...` | | ворота паркинга 1 |
 | `aristokrat/parking2/gate/...` | | ворота паркинга 2 |
 | `aristokrat/parking1/info` | ESP (retained) | `{"rssi":-60,"uptime":123,"ip":"..."}` |
+| `aristokrat/ping` | приложение | «пробуждение»: все ESP сразу шлют `status` и `info` (не чаще раза в 2 с) |
 
 Проверить без приложения можно из [MQTT Web Client](https://www.hivemq.com/demos/websocket-client/)
 от HiveMQ: опубликуйте любое слово в `aristokrat/parking1/barrier/cmd`, и реле щёлкнет.

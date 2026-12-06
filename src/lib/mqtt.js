@@ -10,6 +10,7 @@ import { useEffect, useState } from "react";
  *   {prefix}/{device}/{relay}/ack    ESP -> приложение, payload = тот же id
  *   {prefix}/{device}/{relay}/state  ESP -> приложение, "1" пока реле замкнуто, "0" после
  *   {prefix}/{device}/{relay}/lock   приложение -> все (retained), время окончания блокировки, мс epoch
+ *   {prefix}/ping                    приложение -> все ESP, «пробуждение»: ESP сразу шлёт status и info
  *
  * Настройки берутся при сборке из .env.local (см. .env.example).
  */
@@ -99,6 +100,11 @@ async function connect() {
         `${CFG.prefix}/+/+/lock`,
       ],
       { qos: 1 },
+      // после подписки будим платы: они сразу ответят status и info,
+      // и статус «в сети» появится без ожидания минутного info
+      (err) => {
+        if (!err) client?.publish(`${CFG.prefix}/ping`, "1", { qos: 0, retain: false });
+      },
     );
   });
   client.on("close", () => emit({ connected: false }));

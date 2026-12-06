@@ -106,10 +106,12 @@ PubSubClient mqtt(net);
 
 char topicStatus[64];
 char topicInfo[64];
+char topicPing[64];
 uint32_t lastMqttTry = 0;
 uint32_t mqttRetryMs = 2000;
 uint32_t lastWifiTry = 0;
 uint32_t lastInfo = 0;
+uint32_t lastPingReply = 0;
 
 // ------------------------------------------------------------ реле
 
@@ -144,7 +146,21 @@ bool anyRelayOn() {
 
 // ------------------------------------------------------------ MQTT
 
+void publishInfo();
+
 void onMessage(char* topic, byte* payload, unsigned int len) {
+  // «пробуждение»: приложение при открытии спрашивает, кто на связи, — отвечаем сразу,
+  // не дожидаясь минутного info. Не чаще раза в 2 с, чтобы спам не забивал плату.
+  if (strcmp(topic, topicPing) == 0) {
+    uint32_t now = millis();
+    if (now - lastPingReply >= 2000) {
+      lastPingReply = now;
+      mqtt.publish(topicStatus, "online", true);
+      publishInfo();
+    }
+    return;
+  }
+
   for (size_t i = 0; i < RELAY_COUNT; i++) {
     Relay& r = relays[i];
     char expect[96];
@@ -202,6 +218,7 @@ void mqttConnect() {
     mqtt.subscribe(t, 1);
     publishRelayState(relays[i]);
   }
+  mqtt.subscribe(topicPing, 0);
   publishInfo();
 }
 
@@ -220,6 +237,7 @@ void setup() {
 
   snprintf(topicStatus, sizeof(topicStatus), "%s/%s/status", MQTT_PREFIX, DEVICE);
   snprintf(topicInfo, sizeof(topicInfo), "%s/%s/info", MQTT_PREFIX, DEVICE);
+  snprintf(topicPing, sizeof(topicPing), "%s/ping", MQTT_PREFIX);
 
   WiFi.mode(WIFI_STA);
   WiFi.setSleep(false);
