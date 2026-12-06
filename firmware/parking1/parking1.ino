@@ -229,7 +229,7 @@ void setup() {
   net.setCACert(ROOT_CA);
   mqtt.setServer(MQTT_HOST, MQTT_PORT);
   mqtt.setCallback(onMessage);
-  mqtt.setKeepAlive(20);
+  mqtt.setKeepAlive(60);  // короткие провалы слабого Wi-Fi не превращаются в «offline»
   mqtt.setSocketTimeout(10);
   mqtt.setBufferSize(512);
 }
@@ -260,6 +260,8 @@ void loop() {
     mqtt.loop();
     if (now - lastInfo > 60000) {
       lastInfo = now;
+      // статус повторяем раз в минуту: брокер может потерять retained "online"
+      mqtt.publish(topicStatus, "online", true);
       publishInfo();
     }
   }

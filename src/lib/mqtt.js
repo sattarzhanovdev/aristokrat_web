@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
  *
  * Топики (prefix по умолчанию "aristokrat"):
  *   {prefix}/{device}/status         retained "online" | "offline" (LWT от ESP)
+ *   {prefix}/{device}/info           ESP раз в минуту, {"rssi","uptime","ip"} — живое сообщение = плата в сети
  *   {prefix}/{device}/{relay}/cmd    приложение -> ESP, payload = id запроса
  *   {prefix}/{device}/{relay}/ack    ESP -> приложение, payload = тот же id
  *   {prefix}/{device}/{relay}/state  ESP -> приложение, "1" пока реле замкнуто, "0" после
@@ -34,12 +35,21 @@ function emit(patch) {
   listeners.forEach((l) => l(snapshot));
 }
 
-function onMessage(topic, payload) {
+function onMessage(topic, payload, packet) {
   const parts = topic.slice(CFG.prefix.length + 1).split("/");
   const text = payload.toString();
 
   if (parts.length === 2 && parts[1] === "status") {
     emit({ devices: { ...snapshot.devices, [parts[0]]: text === "online" ? "online" : "offline" } });
+    return;
+  }
+  // Публичный брокер может не сохранить retained "online", и плата выглядит
+  // отключённой, хотя работает. Свежий (не retained) info — доказательство, что
+  // она на связи прямо сейчас. Если связь пропадёт, LWT вернёт "offline".
+  if (parts.length === 2 && parts[1] === "info") {
+    if (!packet?.retain && snapshot.devices[parts[0]] !== "online") {
+      emit({ devices: { ...snapshot.devices, [parts[0]]: "online" } });
+    }
     return;
   }
   if (parts.length !== 3) return;
@@ -83,6 +93,7 @@ async function connect() {
     client.subscribe(
       [
         `${CFG.prefix}/+/status`,
+        `${CFG.prefix}/+/info`,
         `${CFG.prefix}/+/+/ack`,
         `${CFG.prefix}/+/+/state`,
         `${CFG.prefix}/+/+/lock`,
