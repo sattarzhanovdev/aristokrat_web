@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 /**
- * Статус нажатия по ключу: 'sending' | 'opened' | 'error' | undefined.
- * run(key, send) — send() это любая async-функция (Firebase или MQTT).
+ * Статус нажатия по ключу: 'sending' | 'waking' | 'opened' | 'error' | undefined.
+ * run(key, send, opts) — send() это любая async-функция (Firebase или MQTT).
+ * opts.pending — статус на время ожидания, opts.done — после успеха (null = сбросить).
  */
 export function usePulse() {
   const [status, setStatus] = useState({});
@@ -25,11 +26,11 @@ export function usePulse() {
   }, []);
 
   const run = useCallback(
-    async (key, send) => {
-      setFor(key, "sending");
+    async (key, send, { pending = "sending", done = "opened" } = {}) => {
+      setFor(key, pending);
       try {
         await send();
-        setFor(key, "opened", 3000);
+        setFor(key, done || undefined, done ? 3000 : 0);
         return { ok: true };
       } catch (e) {
         setFor(key, "error", 2500);

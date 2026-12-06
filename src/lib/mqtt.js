@@ -103,7 +103,7 @@ async function connect() {
       // после подписки будим платы: они сразу ответят status и info,
       // и статус «в сети» появится без ожидания минутного info
       (err) => {
-        if (!err) client?.publish(`${CFG.prefix}/ping`, "1", { qos: 0, retain: false });
+        if (!err) ping();
       },
     );
   });
@@ -111,6 +111,38 @@ async function connect() {
   client.on("offline", () => emit({ connected: false }));
   client.on("error", () => {});
   client.on("message", onMessage);
+}
+
+function ping() {
+  client?.publish(`${CFG.prefix}/ping`, "1", { qos: 0, retain: false });
+}
+
+const WAKE_TIMEOUT_MS = 5000;
+
+/**
+ * «Разбудить» контроллер вручную: шлём ping и ждём, пока он отзовётся
+ * (status=online или живой info). Ворота при этом не открываются.
+ */
+export function wakeDevice(device) {
+  if (!mqttConfigured) return Promise.reject(new Error("MQTT не настроен"));
+  if (!client || !snapshot.connected) {
+    return Promise.reject(new Error("Нет связи с сервером паркинга"));
+  }
+  if (snapshot.devices[device] === "online") return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const done = (s) => {
+      if (s.devices[device] !== "online") return;
+      clearTimeout(timer);
+      listeners.delete(done);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      listeners.delete(done);
+      reject(new Error("Контроллер не отвечает. Проверьте питание и Wi-Fi платы"));
+    }, WAKE_TIMEOUT_MS);
+    listeners.add(done);
+    ping();
+  });
 }
 
 function disconnect() {

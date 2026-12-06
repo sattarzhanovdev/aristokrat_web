@@ -8,7 +8,7 @@ import { dueText, fmtDate, money } from "../../api/billing";
 import { useAuth } from "../../auth/AuthProvider";
 import { useToast } from "../../components/ui/Toast";
 import { haptic } from "../../lib/native";
-import { useMqtt, sendRelayPulse, publishLock, mqttConfigured } from "../../lib/mqtt";
+import { useMqtt, sendRelayPulse, publishLock, wakeDevice, mqttConfigured } from "../../lib/mqtt";
 import { usePulse } from "./useDevices";
 import c from "./main.module.scss";
 
@@ -23,7 +23,9 @@ const greeting = () => {
   return "Добрый вечер";
 };
 
-function Control({ icon: Icon, label, keyName, send, live, status, onPress, unavailable, lockLeft = 0, lockTotal = 1 }) {
+const OFFLINE = "Не в сети";
+
+function Control({ icon: Icon, label, keyName, device, send, live, status, onPress, unavailable, lockLeft = 0, lockTotal = 1 }) {
   const st = status[keyName];
   const isLive = !!live[keyName];
   const lockSec = Math.ceil(lockLeft / 1000);
@@ -32,17 +34,21 @@ function Control({ icon: Icon, label, keyName, send, live, status, onPress, unav
   const hint =
     st === "sending"
       ? "Отправляем…"
-      : st === "opened"
+      : st === "waking"
+        ? "Проверяем связь…"
+        : st === "opened"
         ? "Открыто"
         : st === "error"
           ? "Ошибка, повторите"
           : isLocked
             ? `Снова через ${lockSec} с`
-            : unavailable
-              ? unavailable
-              : isLive
-                ? "Сейчас открыто"
-                : "Открыть";
+            : unavailable === OFFLINE
+              ? "Не в сети · проверить"
+              : unavailable
+                ? unavailable
+                : isLive
+                  ? "Сейчас открыто"
+                  : "Открыть";
 
   const StateIcon =
     st === "opened" ? LuCheck : st === "error" ? LuCircleAlert : unavailable ? LuWifiOff : Icon;
@@ -54,16 +60,16 @@ function Control({ icon: Icon, label, keyName, send, live, status, onPress, unav
         c.control,
         st ? c[`st_${st}`] : "",
         isLive && !st ? c.isLive : "",
-        unavailable && !st && !isLocked ? c.isUnavailable : "",
+        unavailable && (!st || st === "waking") && !isLocked ? c.isUnavailable : "",
         isLocked ? c.isLocked : "",
       ].join(" ")}
       style={isLocked ? { "--p": lockLeft / lockTotal } : undefined}
-      onClick={() => onPress(keyName, label, send)}
-      disabled={st === "sending"}
+      onClick={() => onPress(keyName, label, send, device)}
+      disabled={st === "sending" || st === "waking"}
       aria-label={`${label}: ${hint}`}
     >
       <span className={c.orb}>
-        {st === "sending" ? (
+        {st === "sending" || st === "waking" ? (
           <span className={c.ring} />
         ) : isLocked ? (
           <span className={c.count}>
@@ -122,15 +128,27 @@ export default function Main() {
     if (!mqttConfigured) return "Не настроено";
     if (!mq.connected) return "Подключение…";
     // нет статуса = контроллер ни разу не подключался к брокеру
-    if (mq.devices[device] !== "online") return "Не в сети";
+    if (mq.devices[device] !== "online") return OFFLINE;
     return null;
   };
 
   const lockLeftFor = (key) => (key === "parking2" ? lock2Left : 0);
 
-  const onPress = async (key, label, send) => {
-    if (status[key] === "sending") return;
+  const onPress = async (key, label, send, device) => {
+    if (status[key] === "sending" || status[key] === "waking") return;
     haptic.tap();
+    // плата «не в сети» — нажатие будит её, ворота не открываются
+    if (parkingUnavailable(device) === OFFLINE) {
+      const res = await run(key, () => wakeDevice(device), { pending: "waking", done: null });
+      if (res.ok) {
+        haptic.success();
+        toast(`${label}: контроллер на связи`, "success");
+      } else {
+        haptic.error();
+        toast(res.error, "error", 3500);
+      }
+      return;
+    }
     const left = lockLeftFor(key);
     if (left > 0) {
       toast(`${label}: снова можно через ${Math.ceil(left / 1000)} с`, "info");
@@ -209,6 +227,7 @@ export default function Main() {
                 icon={BarrierIcon}
                 label="Шлагбаум"
                 keyName="shlagbaum"
+                device="parking1"
                 send={relay("parking1", "barrier")}
                 unavailable={parkingUnavailable("parking1")}
               />
@@ -217,6 +236,7 @@ export default function Main() {
                 icon={MdLocalParking}
                 label="Паркинг"
                 keyName="parking1"
+                device="parking1"
                 send={relay("parking1", "gate")}
                 unavailable={parkingUnavailable("parking1")}
               />
@@ -234,6 +254,7 @@ export default function Main() {
                 icon={MdLocalParking}
                 label="Паркинг"
                 keyName="parking2"
+                device="parking2"
                 send={async () => {
                   await sendRelayPulse("parking2", "gate");
                   publishLock("parking2", "gate", PARKING2_LOCK_MS);

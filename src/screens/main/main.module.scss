@@ -250,7 +250,8 @@
 }
 
 /* --- Состояния --- */
-.st_sending .orb::after {
+.st_sending .orb::after,
+.st_waking .orb::after {
   inset: -9px;
   border: 3px solid var(--accent);
   border-right-color: transparent;
